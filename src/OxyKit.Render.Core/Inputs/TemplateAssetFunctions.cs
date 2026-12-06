@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Scriban.Runtime;
 
 namespace OxyKit.Render.Core.Inputs;
@@ -5,10 +6,16 @@ namespace OxyKit.Render.Core.Inputs;
 /// <summary>
 /// Template-folder assets → <c>data:</c> <c>img</c> (PeachPDF blocks file/HTTP fetch).
 /// Registered as static Scriban builtins; directory comes from a render-scoped <see cref="AsyncLocal{T}"/>.
+/// Asset bytes are cached by path + mtime/size stamp across renders.
 /// </summary>
 internal static class TemplateAssetFunctions
 {
+    private const int MaxCacheEntries = 256;
+
     private static readonly AsyncLocal<Scope?> Current = new();
+    private static readonly ConcurrentDictionary<string, CacheEntry> Cache = new(
+        StringComparer.OrdinalIgnoreCase
+    );
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -86,7 +93,8 @@ internal static class TemplateAssetFunctions
             );
         }
 
-        var bytes = File.ReadAllBytes(fullPath);
+        var stamp = new FileStamp(info.LastWriteTimeUtc.Ticks, info.Length);
+        var bytes = ReadCachedBytes(fullPath, stamp);
         var b64 = Convert.ToBase64String(bytes);
         var altText = System.Net.WebUtility.HtmlEncode(
             string.IsNullOrWhiteSpace(alt) ? "" : alt.Trim()
@@ -95,6 +103,18 @@ internal static class TemplateAssetFunctions
         return $"<img src=\"data:{MediaTypes[ext]};base64,{b64}\" alt=\"{altText}\"{FormatSizeAttr("width", width)}{FormatSizeAttr("height", height)} />";
     }
 #pragma warning restore IDE1006
+
+    private static byte[] ReadCachedBytes(string fullPath, FileStamp stamp)
+    {
+        if (Cache.TryGetValue(fullPath, out var cached) && cached.Stamp == stamp)
+            return cached.Bytes;
+
+        var bytes = File.ReadAllBytes(fullPath);
+        if (Cache.Count >= MaxCacheEntries)
+            Cache.Clear();
+        Cache[fullPath] = new CacheEntry(stamp, bytes);
+        return bytes;
+    }
 
     private static string FormatSizeAttr(string name, string? value)
     {
@@ -112,4 +132,8 @@ internal static class TemplateAssetFunctions
     {
         public void Dispose() => Current.Value = previous;
     }
+
+    private readonly record struct FileStamp(long Ticks, long Length);
+
+    private sealed record CacheEntry(FileStamp Stamp, byte[] Bytes);
 }

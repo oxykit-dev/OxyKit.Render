@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `Dockerfile` + `.github/workflows/docker.yml`: multi-arch image `ghcr.io/oxykit-dev/oxykit-render` (release tags, `edge` from master)
 - Template pack cache: `TemplateStore` keeps HTML + contract + parsed Scriban in memory; refreshes on pack zip/delete and when on-disk mtime/size stamps change
+- Asset/partial stamp cache (`TemplateAssetFunctions` / `TemplateFileLoader`) with entry cap
 
 ### Changed
 
